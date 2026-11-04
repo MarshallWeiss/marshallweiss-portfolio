@@ -48,6 +48,16 @@ interface Props {
 /** Scroll distance each step gets while the frame is pinned (desktop only). */
 const STEP_VH = 30;
 
+/**
+ * Vertical space the pinned card uses around the page viewport: the sticky
+ * wrapper's padding (py-4), the card padding (p-5) and the browser bar. The
+ * viewport takes the rest of the screen below the site header.
+ */
+const FRAME_CHROME_PX = 32 + 40 + 32;
+
+/** Breathing room kept around a spotlighted region inside the viewport. */
+const REGION_PAD_PX = 24;
+
 /** Sanity image refs encode the source size: image-<id>-<w>x<h>-<ext>. */
 function imageSize(image: any): { w: number; h: number } | null {
     const ref: string | undefined = image?.asset?._ref;
@@ -104,6 +114,8 @@ export default function SpotlightTour({
     const trackRef = useRef<HTMLDivElement>(null);
     const reduce = useReducedMotion();
     const [active, setActive] = useState(0);
+    // Zoom applied to the page when a region is taller than the viewport.
+    const [zoom, setZoom] = useState(1);
     // The site header is sticky, so the pinned frame sits below it, not under it.
     const [headerH, setHeaderH] = useState(0);
     useEffect(() => {
@@ -154,13 +166,18 @@ export default function SpotlightTour({
         const content = contentRef.current;
         if (!vp || !content || !change) return;
         if (change.fullPage) {
+            setZoom(1);
             vp.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
             return;
         }
+        // Layout size is unaffected by the zoom transform, so this is the unzoomed height.
         const H = content.offsetHeight;
         const top = (change.y / 100) * H;
         const h = (change.h / 100) * H;
-        const desired = top - (vp.clientHeight - h) / 2;
+        // Zoom out just enough for a region taller than the viewport to fit whole.
+        const s = Math.min(1, (vp.clientHeight - REGION_PAD_PX * 2) / h);
+        setZoom(s);
+        const desired = top * s - (vp.clientHeight - h * s) / 2;
         vp.scrollTo({ top: Math.max(0, desired), behavior: reduce ? 'auto' : 'smooth' });
     }, [idx, reduce, change]);
 
@@ -202,17 +219,18 @@ export default function SpotlightTour({
                 </ol>
             </div>
 
-            {/* Large screens: the frame pins and each step spotlights a region. */}
+            {/* Large screens: the heading scrolls past, then the frame pins and
+                fills the screen while each step spotlights a region. */}
+            {(headline || subheading || text) && (
+                <div className={cn('mb-2 hidden lg:block', textAlign === 'center' && 'text-center')}>
+                    <BlockHeading headline={headline} subheading={subheading} headlineSize={headlineSize} textAlign={textAlign} className={text ? 'mb-4' : undefined} />
+                    {text && (
+                        <p className={cn('whitespace-pre-wrap leading-relaxed text-base md:text-lg text-gray-600 max-w-3xl', textAlign === 'center' && 'mx-auto md:text-center')}>{text}</p>
+                    )}
+                </div>
+            )}
             <div ref={trackRef} className="relative hidden lg:block" style={{ height: `calc(${Math.max(valid.length, 1) * STEP_VH}vh + 100vh)` }}>
-              <div className="sticky flex flex-col justify-center" style={{ top: headerH, minHeight: `calc(100vh - ${headerH}px)` }}>
-                {(headline || subheading || text) && (
-                    <div className={cn('mb-6', textAlign === 'center' && 'text-center')}>
-                        <BlockHeading headline={headline} subheading={subheading} headlineSize={headlineSize} textAlign={textAlign} className={text ? 'mb-4' : undefined} />
-                        {text && (
-                            <p className={cn('whitespace-pre-wrap leading-relaxed text-base md:text-lg text-gray-600 max-w-3xl', textAlign === 'center' && 'mx-auto md:text-center')}>{text}</p>
-                        )}
-                    </div>
-                )}
+              <div className="sticky flex flex-col justify-center py-4" style={{ top: headerH, height: `calc(100vh - ${headerH}px)` }}>
                 <div className="relative w-full overflow-hidden rounded-2xl border border-stone-900/10 bg-[#F7F5F2] p-4 md:p-5">
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
                     {/* Browser frame */}
@@ -227,9 +245,16 @@ export default function SpotlightTour({
                             <div className="relative">
                                 <div
                                     ref={viewportRef}
-                                    className="h-[min(560px,calc(100vh-400px))] min-h-[360px] overflow-hidden bg-white"
+                                    className="min-h-[360px] overflow-hidden bg-white"
+                                    style={{ height: `calc(100vh - ${headerH + FRAME_CHROME_PX}px)` }}
                                 >
-                                    <div ref={contentRef} className="relative">
+                                    <motion.div
+                                        ref={contentRef}
+                                        className="relative origin-top"
+                                        initial={false}
+                                        animate={{ scale: zoom }}
+                                        transition={reduce ? { duration: 0 } : { duration: 0.5, ease: EASE }}
+                                    >
                                         {/* eslint-disable-next-line @next/next/no-img-element */}
                                         <img src={imgUrl} alt={headline || 'Page screenshot'} className="block w-full" />
                                         <motion.div
@@ -244,7 +269,7 @@ export default function SpotlightTour({
                                             transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 220, damping: 28 }}
                                             style={{ border: `2px solid ${color}`, boxShadow: isFrame ? 'none' : `0 0 0 9999px ${SCRIM}` }}
                                         />
-                                    </div>
+                                    </motion.div>
                                 </div>
                                 <div className="pointer-events-none absolute inset-x-0 top-0 z-30 h-4 bg-gradient-to-b from-white to-transparent" />
                                 <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 h-6 bg-gradient-to-t from-white to-transparent" />
