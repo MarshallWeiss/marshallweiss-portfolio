@@ -116,6 +116,15 @@ export default function SpotlightTour({
     const [active, setActive] = useState(0);
     // Zoom applied to the page when a region is taller than the viewport.
     const [zoom, setZoom] = useState(1);
+    // The viewport stretches to the step column's height, so re-fit when it resizes.
+    const [vpH, setVpH] = useState(0);
+    useEffect(() => {
+        const vp = viewportRef.current;
+        if (!vp) return;
+        const ro = new ResizeObserver(() => setVpH(vp.clientHeight));
+        ro.observe(vp);
+        return () => ro.disconnect();
+    }, []);
     // The site header is sticky, so the pinned frame sits below it, not under it.
     const [headerH, setHeaderH] = useState(0);
     useEffect(() => {
@@ -179,7 +188,7 @@ export default function SpotlightTour({
         setZoom(s);
         const desired = top * s - (vp.clientHeight - h * s) / 2;
         vp.scrollTo({ top: Math.max(0, desired), behavior: reduce ? 'auto' : 'smooth' });
-    }, [idx, reduce, change]);
+    }, [idx, reduce, change, vpH]);
 
     const imgUrl = image ? urlFor(image).width(1400).quality(85).url() : null;
     const size = imageSize(image);
@@ -230,24 +239,22 @@ export default function SpotlightTour({
                 </div>
             )}
             <div ref={trackRef} className="relative hidden lg:block" style={{ height: `calc(${Math.max(valid.length, 1) * STEP_VH}vh + 100vh)` }}>
-              <div className="sticky flex flex-col justify-center py-4" style={{ top: headerH, height: `calc(100vh - ${headerH}px)` }}>
-                <div className="relative w-full overflow-hidden rounded-2xl border border-stone-900/10 bg-[#F7F5F2] p-4 md:p-5">
+              <div className="sticky flex flex-col py-4" style={{ top: headerH, height: `calc(100vh - ${headerH}px)` }}>
+                {/* my-auto centres the card; when it is taller than the screen it overflows downward rather than shrinking and clipping. */}
+                <div className="relative my-auto w-full shrink-0 overflow-hidden rounded-2xl border border-stone-900/10 bg-[#F7F5F2] p-4 md:p-5">
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
                     {/* Browser frame */}
-                    <div className="lg:col-span-9">
-                        <div className="overflow-hidden rounded-xl border border-stone-900/10 bg-white shadow-sm">
+                    <div className="flex flex-col lg:col-span-9">
+                        <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-stone-900/10 bg-white shadow-sm">
                             <div className="flex items-center gap-1.5 border-b border-stone-900/10 px-3 py-2">
                                 <span className="h-2 w-2 rounded-full bg-stone-300" />
                                 <span className="h-2 w-2 rounded-full bg-stone-300" />
                                 <span className="h-2 w-2 rounded-full bg-stone-300" />
                                 <div className="ml-2 flex-1 rounded bg-stone-100 px-2 py-0.5 text-[10px] text-stone-500">{frameLabel || ' '}</div>
                             </div>
-                            <div className="relative">
-                                <div
-                                    ref={viewportRef}
-                                    className="min-h-[360px] overflow-hidden bg-white"
-                                    style={{ height: `calc(100vh - ${headerH + FRAME_CHROME_PX}px)` }}
-                                >
+                            {/* At least screen height; grows to match the step column when that is taller. */}
+                            <div className="relative min-h-[360px] flex-1" style={{ minHeight: `max(360px, calc(100vh - ${headerH + FRAME_CHROME_PX}px))` }}>
+                                <div ref={viewportRef} className="absolute inset-0 overflow-hidden bg-white">
                                     <motion.div
                                         ref={contentRef}
                                         className="relative origin-top"
